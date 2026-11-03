@@ -101,23 +101,121 @@
       try { if (document.referrer) return new URL(document.referrer).host; } catch (e3) {}
       return 'outro site';
     };
-    window._oraisShareFalhou = function (alvo, err, baixar) {
-      var host = window._oraisEmbutidoEm();
+    // pc_wa: computador? (sem toque; iPad com Safari "Macintosh" conta como celular)
+    window._oraisPc = function () {
+      try { if (navigator.userAgentData && typeof navigator.userAgentData.mobile === 'boolean') return !navigator.userAgentData.mobile; } catch (e) {}
+      var ua = navigator.userAgent || '';
+      if (/Android|iPhone|iPad|iPod|Mobile|Silk|Kindle/i.test(ua)) return false;
+      if (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) return false;
+      return true;
+    };
+    window._oraisBaixar = function (files) {
+      for (var k = 0; k < files.length; k++) { var a = document.createElement('a'); a.href = URL.createObjectURL(files[k]); a.download = files[k].name; document.body.appendChild(a); a.click(); (function (el) { setTimeout(function () { el.remove(); }, 4000); })(a); }
+    };
+    window._oraisAbrirWa = function (texto) { window.open('https://wa.me/?text=' + encodeURIComponent(texto || ''), '_blank'); };
+    // foto -> PNG (a area de transferencia do navegador so aceita PNG)
+    function paraPng(f) {
+      if (f.type === 'image/png') return Promise.resolve(f);
+      return createImageBitmap(f).then(function (bm) {
+        var c = document.createElement('canvas'); c.width = bm.width; c.height = bm.height; c.getContext('2d').drawImage(bm, 0, 0);
+        return new Promise(function (ok, er) { c.toBlob(function (b) { if (b) ok(b); else er(new Error('png')); }, 'image/png'); });
+      });
+    }
+    window._oraisCopiarImagem = function (f) {
+      if (!navigator.clipboard || !navigator.clipboard.write || !window.ClipboardItem) return Promise.reject(new Error('sem área de transferência'));
+      var item = null;
+      try { item = new ClipboardItem({ 'image/png': paraPng(f) }); } catch (e) { item = null; }
+      var p1 = item ? navigator.clipboard.write([item]) : Promise.reject(new Error('item'));
+      return p1.catch(function () { return paraPng(f).then(function (b) { return navigator.clipboard.write([new ClipboardItem({ 'image/png': b })]); }); });
+    };
+    // painel "modo computador": abre o WhatsApp com o texto, copia cada foto (Ctrl+V), baixa videos. aoFim() no "Pronto".
+    window._oraisPainelPc = function (alvo, files, texto, aoFim, intro) {
+      var antigo = alvo.querySelector('.orais-wa-pc'); if (antigo) antigo.remove();
+      var ir = alvo.querySelector('#orais-wa-ir, #orais-wa-tudo'); if (ir) ir.style.display = 'none';
+      var some = alvo.querySelectorAll('.orais-wa-dica-pc, .orais-wa-some-pc'); for (var q = 0; q < some.length; q++) some[q].style.display = 'none';
+      var esc = function (x) { return String(x || '').replace(/</g, '&lt;'); };
+      var box = document.createElement('div'); box.className = 'orais-wa-pc';
+      box.style.cssText = 'margin:6px 0 0;text-align:left;font-size:13px;color:#2F5556;';
+      box.innerHTML = '<div style="margin-bottom:10px;line-height:1.35;">' + (intro ? esc(intro) : 'No computador o navegador não entrega os arquivos direto ao WhatsApp. Faça em 2 passos:') + '</div>' +
+        '<button type="button" class="orais-wa-pc-abrir" style="width:100%;min-height:48px;border:0;border-radius:999px;background:#25D366;color:#fff;font-size:16px;font-weight:800;cursor:pointer;">1️⃣ Abrir o WhatsApp com o texto</button>' +
+        '<div style="margin:12px 0 4px;font-weight:700;">2️⃣ Copie cada foto e cole na conversa (Ctrl+V):</div><div class="orais-wa-pc-lista"></div>' +
+        '<button type="button" class="orais-wa-pc-baixar" style="width:100%;min-height:40px;margin-top:10px;border:1px solid #CFE0E0;border-radius:999px;background:#fff;color:#2F5556;font-weight:700;cursor:pointer;">Baixar todos os arquivos</button>' +
+        '<div style="font-size:11px;color:#64748b;margin:4px 0 0;">Depois de baixar, arraste os arquivos da pasta Downloads para a conversa.</div>';
+      var lista = box.querySelector('.orais-wa-pc-lista');
+      (files || []).forEach(function (f, i) {
+        var ehImg = /^image\//.test(f.type || '') || /\.(png|jpe?g|webp|gif)$/i.test(f.name || '');
+        var row = document.createElement('div'); row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid #EEF3F3;';
+        row.innerHTML = '<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(f.name) + '</span>' +
+          '<button type="button" class="orais-wa-pc-item" data-i="' + i + '" style="min-height:34px;padding:0 14px;border:0;border-radius:999px;background:' + (ehImg ? '#2F5556' : '#E4EFEF') + ';color:' + (ehImg ? '#fff' : '#2F5556') + ';font-weight:700;cursor:pointer;white-space:nowrap;">' + (ehImg ? 'Copiar' : 'Baixar') + '</button>';
+        var b = row.querySelector('button');
+        b.onclick = function () {
+          if (!ehImg) { window._oraisBaixar([f]); b.textContent = 'Baixado ✓'; return; }
+          b.disabled = true; b.textContent = 'Copiando…';
+          window._oraisCopiarImagem(f).then(function () { b.disabled = false; b.textContent = 'Copiada ✓ · Ctrl+V'; b.style.background = '#25D366'; })
+            .catch(function () { b.disabled = false; b.textContent = 'Baixada (não deu pra copiar)'; b.style.background = '#E4EFEF'; b.style.color = '#2F5556'; window._oraisBaixar([f]); });
+        };
+        lista.appendChild(row);
+      });
+      box.querySelector('.orais-wa-pc-abrir').onclick = function () { window._oraisAbrirWa(texto); };
+      box.querySelector('.orais-wa-pc-baixar').onclick = function () { window._oraisBaixar(files || []); };
+      if (aoFim) {
+        var fimB = document.createElement('button'); fimB.type = 'button'; fimB.className = 'orais-wa-pc-fim'; fimB.textContent = 'Pronto';
+        fimB.style.cssText = 'width:100%;min-height:44px;margin-top:10px;border:0;border-radius:999px;background:#2F5556;color:#fff;font-size:15px;font-weight:800;cursor:pointer;';
+        fimB.onclick = function () { try { aoFim(); } catch (e) {} };
+        box.appendChild(fimB);
+      }
+      if (ir) ir.parentNode.insertBefore(box, ir.nextSibling); else alvo.appendChild(box);
+      return box;
+    };
+    // dica no computador quando a janela "Compartilhar" existe: explica e deixa trocar pro modo PC
+    window._oraisDicaPc = function (alvo, ir, files, texto, aoFim) {
+      if (!window._oraisPc() || !ir) return null;
+      var dv = document.createElement('div'); dv.className = 'orais-wa-dica-pc';
+      dv.style.cssText = 'font-size:12px;color:#64748b;margin:8px 0 0;line-height:1.4;';
+      dv.innerHTML = 'Vai abrir a janela <b>Compartilhar</b> do Windows: escolha o WhatsApp.<br><a href="#" class="orais-wa-pc-link" style="color:#2F5556;font-weight:700;">O WhatsApp não aparece lá? Copiar e colar as fotos</a>';
+      dv.querySelector('a').onclick = function (e) { e.preventDefault(); window._oraisPainelPc(alvo, files, texto, aoFim); };
+      ir.parentNode.insertBefore(dv, ir.nextSibling);
+      return dv;
+    };
+    window._oraisShareFalhou = function (alvo, err, baixar, files, texto, aoFim) {
+      var host = window._oraisEmbutidoEm(), pc = window._oraisPc();
       var nome = (err && (err.name || err.message)) ? String(err.name || err.message) : '';
-      var box = document.createElement('div');
-      box.style.cssText = 'margin:10px 0 0;padding:12px;border-radius:12px;background:#fff7ed;border:1px solid #fdba74;text-align:left;font-size:13px;color:#7c2d12;';
-      box.innerHTML = '<b>O WhatsApp não aceitou os anexos por aqui' + (nome ? ' (' + nome.replace(/</g, '&lt;') + ')' : '') + '.</b><br>' +
-        (host ? 'O app está aberto dentro de <b>' + host.replace(/</g, '&lt;') + '</b>, e esse site não libera o compartilhamento de arquivos. ' : '') +
-        'Abra o app direto no <b>rca.orais.com.br</b> (pode salvar na tela inicial) que o envio com anexo funciona.' +
-        '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">' +
-        '<button type="button" class="orais-wa-abrir-rca" style="flex:1;min-height:42px;border:0;border-radius:999px;background:#2F5556;color:#fff;font-weight:800;cursor:pointer;">Abrir no Orais RCA</button>' +
-        '<button type="button" class="orais-wa-baixar" style="flex:1;min-height:42px;border:1px solid #CFE0E0;border-radius:999px;background:#fff;color:#2F5556;font-weight:700;cursor:pointer;">Baixar arquivos e abrir o WhatsApp só com o texto</button></div>';
       var antigo = alvo.querySelector('.orais-wa-share-falhou'); if (antigo) antigo.remove();
-      box.className = 'orais-wa-share-falhou';
+      var box = document.createElement('div'); box.className = 'orais-wa-share-falhou';
+      box.style.cssText = 'margin:10px 0 0;padding:12px;border-radius:12px;background:#fff7ed;border:1px solid #fdba74;text-align:left;font-size:13px;color:#7c2d12;';
+      var cab = '<b>O WhatsApp não aceitou os anexos por aqui' + (nome ? ' (' + nome.replace(/</g, '&lt;') + ')' : '') + '.</b><br>';
+      if (host) {   // dentro de outro site: esse site nao libera o compartilhar com arquivos
+        box.innerHTML = cab + 'O app está aberto dentro de <b>' + host.replace(/</g, '&lt;') + '</b>, e esse site não libera o compartilhamento de arquivos. ' +
+          'Abra o app direto no <b>rca.orais.com.br</b> (pode salvar na tela inicial) que o envio com anexo funciona.' +
+          '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">' +
+          '<button type="button" class="orais-wa-abrir-rca" style="flex:1;min-height:42px;border:0;border-radius:999px;background:#2F5556;color:#fff;font-weight:800;cursor:pointer;">Abrir no Orais RCA</button>' +
+          '<button type="button" class="orais-wa-baixar" style="flex:1;min-height:42px;border:1px solid #CFE0E0;border-radius:999px;background:#fff;color:#2F5556;font-weight:700;cursor:pointer;">Baixar arquivos e abrir o WhatsApp só com o texto</button></div>';
+        alvo.appendChild(box);
+        box.querySelector('.orais-wa-abrir-rca').onclick = function () { window.open('https://rca.orais.com.br/', '_blank', 'noopener'); };
+        box.querySelector('.orais-wa-baixar').onclick = function () { try { baixar(); } catch (e) {} };
+        return;
+      }
+      if (pc) {   // pc_wa: computador -> modo PC (texto + copiar/colar)
+        box.innerHTML = cab + 'Isso é comum no computador. Use o modo abaixo.';
+        alvo.appendChild(box);
+        window._oraisPainelPc(alvo, files || [], texto || '', aoFim);
+        return;
+      }
+      // celular, app aberto direto: tentar de novo ou baixar
+      box.innerHTML = cab + 'Toque de novo em <b>Enviar</b>. Se continuar, baixe os arquivos e anexe na conversa.' +
+        '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">' +
+        '<button type="button" class="orais-wa-baixar" style="flex:1;min-height:42px;border:1px solid #CFE0E0;border-radius:999px;background:#fff;color:#2F5556;font-weight:700;cursor:pointer;">Baixar arquivos e abrir o WhatsApp só com o texto</button></div>';
       alvo.appendChild(box);
-      box.querySelector('.orais-wa-abrir-rca').onclick = function () { window.open('https://rca.orais.com.br/', '_blank', 'noopener'); };
       box.querySelector('.orais-wa-baixar').onclick = function () { try { baixar(); } catch (e) {} };
     };
+    // pc_wa: o app pergunta onde esta rodando (pra avisar quando o envio com anexo nao vai funcionar)
+    window.addEventListener('message', function (ev) {
+      var d = ev.data || {};
+      if (!d || d.tipo !== 'orais-casco-quem') return;
+      var pode = false;
+      try { pode = !!(navigator.share && navigator.canShare && navigator.canShare({ files: [new File([new Uint8Array([137, 80, 78, 71])], 'x.png', { type: 'image/png' })] })); } catch (e) {}
+      try { ev.source.postMessage({ tipo: 'orais-casco-info', host: location.host, embutido: window._oraisEmbutidoEm(), podeArquivos: pode, pc: window._oraisPc() }, '*'); } catch (e2) {}
+    });
     // bloco "mandar videos como arquivo" (checkbox) — devolve {el, marcado()}
     window._oraisOpcaoDoc = function (id) {
       var lab = document.createElement('label');
@@ -159,12 +257,13 @@
       var d = window.__oraisWaUltimo || {};
       var podeAnexo = !!(files.length && navigator.share && navigator.canShare && navigator.canShare({ files: files }));
       if (!files.length) { window.open('https://wa.me/?text=' + encodeURIComponent(d.texto || ''), '_blank'); return; }
+      var modoPc = !podeAnexo && window._oraisPc();   // pc_wa
       var ov = document.createElement('div'); ov.id = 'orais-wa';
       ov.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:20px;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;';
       var nomes = files.map(function (f) { return f.name; }).join('<br>');
       ov.innerHTML = '<div style="background:#fff;border-radius:20px;max-width:380px;width:100%;padding:22px;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.3);">' +
         '<div style="font-size:18px;font-weight:800;color:#2F5556;margin-bottom:6px;">' + (d.titulo || 'Enviar jogo') + '</div>' +
-        '<div style="font-size:13px;color:#555;margin-bottom:16px;">' + (podeAnexo ? 'Em anexo:<br>' : 'Os arquivos vão ser baixados; anexe-os na conversa.<br>') + '<b>' + nomes + '</b></div>' +
+        '<div style="font-size:13px;color:#555;margin-bottom:16px;">' + (podeAnexo ? 'Em anexo:<br>' : (modoPc ? '' : 'Os arquivos vão ser baixados; anexe-os na conversa.<br>')) + '<b>' + nomes + '</b></div>' +
         '<button id="orais-wa-ir" style="width:100%;min-height:52px;border:0;border-radius:999px;background:#25D366;color:#fff;font-size:17px;font-weight:800;cursor:pointer;">' + (podeAnexo ? '📲 Enviar pelo WhatsApp' : '📥 Baixar arquivos e abrir WhatsApp') + '</button>' +
         '<button id="orais-wa-x" style="width:100%;min-height:44px;margin-top:10px;border:1px solid #E9EEEE;border-radius:999px;background:#fff;color:#2F5556;font-size:15px;font-weight:700;cursor:pointer;">Cancelar</button></div>';
       document.body.appendChild(ov);
@@ -190,13 +289,20 @@
         if (podeAnexo) {
           var fsEnv = (opDoc && opDoc.marcado()) ? window._oraisComoArquivo(files) : files;   // wa_video_ok
           navigator.share({ files: fsEnv, text: d.texto || '', title: d.titulo || '' }).then(soltar).catch(function (err) {
-            if (err && err.name === 'AbortError') { soltar(); return; }
+            if (err && err.name === 'AbortError') {
+              if (window._oraisPc()) { window._oraisPainelPc(ov.firstElementChild, files, d.texto || '', soltar, 'Cancelado. Se o WhatsApp não apareceu na janela do Windows, faça assim:'); return; }   // pc_wa
+              soltar(); return;
+            }
             // share_claro: falhou de verdade -> diz o que houve e deixa a pessoa escolher (antes: baixava em silencio)
-            window._oraisShareFalhou(ov.firstElementChild, err, baixarEAbrir);
+            window._oraisShareFalhou(ov.firstElementChild, err, baixarEAbrir, files, d.texto || '', soltar);
           });
         } else baixarEAbrir();
       };
-      try { if (!podeAnexo && window._oraisEmbutidoEm()) window._oraisShareFalhou(ov.firstElementChild, { name: 'sem permissão de compartilhar aqui' }, baixarEAbrir); } catch (eSc) {}   // share_claro
+      try {   // pc_wa
+        if (modoPc) window._oraisPainelPc(ov.firstElementChild, files, d.texto || '', soltar);
+        else if (podeAnexo) window._oraisDicaPc(ov.firstElementChild, document.getElementById('orais-wa-ir'), files, d.texto || '', soltar);
+      } catch (ePc) {}
+      try { if (!podeAnexo && window._oraisEmbutidoEm()) window._oraisShareFalhou(ov.firstElementChild, { name: 'sem permissão de compartilhar aqui' }, baixarEAbrir, files, d.texto || '', soltar); } catch (eSc) {}   // share_claro
       function baixarEAbrir() {
         try {
           for (var i = 0; i < files.length; i++) {
@@ -264,21 +370,28 @@
           var st = document.getElementById('orais-wa-st'), bt = document.getElementById('orais-wa-tudo'); if (!st || !bt) return;
           var pode = !!(files.length && navigator.share && navigator.canShare && navigator.canShare({ files: files }));
           var texto = d.lotes.map(function (l) { return l.texto || ''; }).join('\n\n');
-          st.textContent = pode ? files.length + ' arquivo(s) prontos.' : 'Seu aparelho não compartilha fotos por aqui: elas serão baixadas e o WhatsApp abre com o texto.';
+          var pcT = !pode && window._oraisPc();   // pc_wa
+          st.textContent = pode ? files.length + ' arquivo(s) prontos.' : (pcT ? files.length + ' arquivo(s) prontos.' : 'Seu aparelho não compartilha fotos por aqui: elas serão baixadas e o WhatsApp abre com o texto.');
           bt.disabled = false; bt.style.opacity = '1';
           var opDocT = null;   // wa_video_ok
           try { if (files.some(window._oraisEhVideo)) { opDocT = window._oraisOpcaoDoc('orais-wa-doc-t'); var dicaT = bt.nextElementSibling; bt.parentNode.insertBefore(opDocT.el, dicaT ? dicaT.nextSibling : null); } } catch (eO) {}
+          var fimT = function () { enviados = d.lotes.length; fim(); };
+          try {   // pc_wa
+            var dicaT2 = bt.nextElementSibling; if (dicaT2) dicaT2.className = (dicaT2.className || '') + ' orais-wa-some-pc';
+            if (pcT) { if (opDocT) opDocT.el.style.display = 'none'; window._oraisPainelPc(ov.firstElementChild, files, texto, fimT); }
+            else if (pode) window._oraisDicaPc(ov.firstElementChild, bt, files, texto, fimT);
+          } catch (ePcT) {}
           bt.onclick = function () {
             if (pode) {
               var fsT = (opDocT && opDocT.marcado()) ? window._oraisComoArquivo(files) : files;   // wa_video_ok
               navigator.share({ files: fsT, text: texto, title: d.titulo || '' }).then(function () { enviados = d.lotes.length; fim(); })
                 .catch(function (err) {   // lote_fallback: se o compartilhar falhar (ex.: computador), baixa os arquivos e abre o WhatsApp com o texto
-                  if (err && err.name === 'AbortError') return;
+                  if (err && err.name === 'AbortError') { if (window._oraisPc()) window._oraisPainelPc(ov.firstElementChild, files, texto, fimT, 'Cancelado. Se o WhatsApp não apareceu na janela do Windows, faça assim:'); return; }   // pc_wa
                   window._oraisShareFalhou(ov.firstElementChild, err, function () {   // share_claro
                     for (var k = 0; k < files.length; k++) { var a = document.createElement('a'); a.href = URL.createObjectURL(files[k]); a.download = files[k].name; document.body.appendChild(a); a.click(); (function (el) { setTimeout(function () { el.remove(); }, 4000); })(a); }
                     window.open('https://wa.me/?text=' + encodeURIComponent(texto), '_blank');
                     enviados = d.lotes.length; fim();
-                  });
+                  }, files, texto, fimT);
                 });
             } else {
               for (var k = 0; k < files.length; k++) { var a = document.createElement('a'); a.href = URL.createObjectURL(files[k]); a.download = files[k].name; document.body.appendChild(a); a.click(); (function (el) { setTimeout(function () { el.remove(); }, 4000); })(a); }
@@ -309,8 +422,10 @@
           var st = document.getElementById('orais-wa-st'), bt = document.getElementById('orais-wa-ir'); if (!st || !bt) return;
           var pode = !!(files.length && navigator.share && navigator.canShare && navigator.canShare({ files: files }));
           var nVidP = files.filter(window._oraisEhVideo).length;
-          st.innerHTML = pode ? (files.length - nVidP) + ' foto(s)' + (nVidP ? ' + ' + nVidP + ' vídeo(s)' : '') + ' prontos. Escolha o WhatsApp e o contato.' : 'Seu aparelho não compartilha fotos por aqui: elas serão baixadas e o WhatsApp abre com o texto.';
+          var pcP = !pode && window._oraisPc();   // pc_wa
+          st.innerHTML = pode ? (files.length - nVidP) + ' foto(s)' + (nVidP ? ' + ' + nVidP + ' vídeo(s)' : '') + ' prontos. Escolha o WhatsApp e o contato.' : (pcP ? (files.length - nVidP) + ' foto(s)' + (nVidP ? ' + ' + nVidP + ' vídeo(s)' : '') + ' prontos.' : 'Seu aparelho não compartilha fotos por aqui: elas serão baixadas e o WhatsApp abre com o texto.');
           bt.disabled = false; bt.style.opacity = '1';
+          var fimP = function () { enviados++; i++; passo(); };
           var opDocP = null, prevP = null;   // wa_video_ok: previa do video deste produto + opcao "como arquivo"
           try {
             var vP = files.filter(window._oraisEhVideo)[0];
@@ -322,17 +437,21 @@
             }
           } catch (eP) {}
           var soltaP = function () { if (prevP) { try { prevP.solta(); } catch (e) {} } };
+          try {   // pc_wa
+            if (pcP) window._oraisPainelPc(ov.firstElementChild, files, lote.texto || '', fimP);
+            else if (pode) window._oraisDicaPc(ov.firstElementChild, bt, files, lote.texto || '', fimP);
+          } catch (ePcP) {}
           bt.onclick = function () {
             if (pode) {
               var fsP = (opDocP && opDocP.marcado()) ? window._oraisComoArquivo(files) : files;   // wa_video_ok
               navigator.share({ files: fsP, text: lote.texto || '', title: lote.titulo || '' }).then(function () { soltaP(); enviados++; i++; passo(); })
                 .catch(function (err) {   // lote_fallback
-                  if (err && err.name === 'AbortError') return;
+                  if (err && err.name === 'AbortError') { if (window._oraisPc()) window._oraisPainelPc(ov.firstElementChild, files, lote.texto || '', fimP, 'Cancelado. Se o WhatsApp não apareceu na janela do Windows, faça assim:'); return; }   // pc_wa
                   window._oraisShareFalhou(ov.firstElementChild, err, function () {   // share_claro
                     for (var k = 0; k < files.length; k++) { var a = document.createElement('a'); a.href = URL.createObjectURL(files[k]); a.download = files[k].name; document.body.appendChild(a); a.click(); (function (el) { setTimeout(function () { el.remove(); }, 4000); })(a); }
                     window.open('https://wa.me/?text=' + encodeURIComponent(lote.texto || ''), '_blank');
                     enviados++; i++; passo();
-                  });
+                  }, files, lote.texto || '', fimP);
                 });
             } else {
               for (var k = 0; k < files.length; k++) { var a = document.createElement('a'); a.href = URL.createObjectURL(files[k]); a.download = files[k].name; document.body.appendChild(a); a.click(); (function (el) { setTimeout(function () { el.remove(); }, 4000); })(a); }
