@@ -84,20 +84,27 @@
     };
     // android_passos: no Android, tipos diferentes no mesmo compartilhamento viram "*/*" e o WhatsApp joga os arquivos fora.
     // Entao agrupa por tipo (fotos, PDFs, outros, videos) e manda um grupo por toque. Devolve null quando nao precisa.
-    window._oraisGruposAndroid = function (files) {
-      if (!files || files.length < 2 || window._oraisPc() || window._oraisEhIos()) return null;
-      var ordem = ['image', 'application', 'outro', 'video'], mapa = {};
-      files.forEach(function (f) {
-        var t = window._oraisEhVideo(f) ? 'video' : (String(f.type || '').split('/')[0] || 'outro');
-        if (ordem.indexOf(t) < 0) t = 'outro';
-        (mapa[t] = mapa[t] || []).push(f);
-      });
+    // texto_sep: textoSeparado=true (lista com varios produtos, no celular) -> arquivos sem legenda e um grupo final so com o texto
+    window._oraisGruposAndroid = function (files, textoSeparado) {
+      if (!files || !files.length || window._oraisPc()) return null;
       var grupos = [];
-      ordem.forEach(function (t) {
-        if (!mapa[t]) return;
-        var n = mapa[t].length, nome = t === 'image' ? (n > 1 ? 'as fotos' : 'a foto') : t === 'video' ? (n > 1 ? 'os vídeos' : 'o vídeo') : t === 'application' ? (n > 1 ? 'os PDFs' : 'o PDF') : 'os arquivos';
-        grupos.push({ tipo: t, nome: nome, files: mapa[t] });
-      });
+      if (files.length >= 2 && !window._oraisEhIos()) {   // android: separa por tipo
+        var ordem = ['image', 'application', 'outro', 'video'], mapa = {};
+        files.forEach(function (f) {
+          var t = window._oraisEhVideo(f) ? 'video' : (String(f.type || '').split('/')[0] || 'outro');
+          if (ordem.indexOf(t) < 0) t = 'outro';
+          (mapa[t] = mapa[t] || []).push(f);
+        });
+        ordem.forEach(function (t) {
+          if (!mapa[t]) return;
+          var n = mapa[t].length, nome = t === 'image' ? (n > 1 ? 'as fotos' : 'a foto') : t === 'video' ? (n > 1 ? 'os vídeos' : 'o vídeo') : t === 'application' ? (n > 1 ? 'os PDFs' : 'o PDF') : 'os arquivos';
+          grupos.push({ tipo: t, nome: nome, files: mapa[t] });
+        });
+      } else {
+        var nV = files.filter(window._oraisEhVideo).length, nF = files.length - nV;
+        grupos.push({ tipo: 'tudo', nome: nF && nV ? 'as fotos e o vídeo' : nV ? (nV > 1 ? 'os vídeos' : 'o vídeo') : (nF > 1 ? 'as fotos' : 'a foto'), files: files });
+      }
+      if (textoSeparado) grupos.push({ tipo: 'texto', nome: 'a descrição dos produtos', files: [] });
       return grupos.length > 1 ? grupos : null;
     };
     function _seqDica(bt, msg) {
@@ -106,18 +113,19 @@
       el.textContent = msg;
     }
     // prepara o botao: rotulo do 1o passo + explicacao. Devolve true quando vai em passos.
-    window._oraisPrepararSeq = function (bt, files) {
-      var g = window._oraisGruposAndroid(files);
+    window._oraisPrepararSeq = function (bt, files, textoSeparado) {
+      var g = window._oraisGruposAndroid(files, textoSeparado);
       if (!g || !bt) return false;
       bt.textContent = '📲 Enviar ' + g[0].nome + ' (1 de ' + g.length + ')';
       try { var d0 = bt.parentNode.querySelector('.orais-wa-some-pc'); if (d0) d0.style.display = 'none'; } catch (e0) {}   // some a dica "tudo num envio so"
-      _seqDica(bt, 'No Android o WhatsApp recebe ' + g.map(function (x) { return x.nome; }).join(' e ') + ' em envios separados: ' + g.length + ' toques, mesmo contato.');
+      var nomes = g.map(function (x) { return x.nome; });
+      _seqDica(bt, (textoSeparado ? 'Pra cada foto ficar com a descrição certa, vai ' : 'No Android o WhatsApp recebe ') + nomes.slice(0, -1).join(', ') + ' e depois ' + nomes[nomes.length - 1] + ': ' + g.length + ' toques, mesmo contato.');   // texto_sep
       return true;
     };
     // no lugar de navigator.share: 1 grupo = share normal; varios = um share por toque, no mesmo botao.
     // Resolve quando o ULTIMO grupo foi enviado; toques de continuacao devolvem uma promessa que nunca resolve (o 1o toque e o dono).
-    window._oraisShareSeq = function (bt, files, texto, titulo) {
-      var grupos = window._oraisGruposAndroid(files);
+    window._oraisShareSeq = function (bt, files, texto, titulo, textoSeparado) {
+      var grupos = window._oraisGruposAndroid(files, textoSeparado);
       if (!grupos) return navigator.share({ files: files, text: texto || '', title: titulo || '' });
       if (bt && bt._seq) { bt._seq.avancar(); return new Promise(function () {}); }
       return new Promise(function (ok, er) {
@@ -126,7 +134,8 @@
         function rotulo() { if (bt) bt.textContent = '📲 Enviar ' + grupos[k].nome + ' (' + (k + 1) + ' de ' + grupos.length + ')'; }
         function enviar() {
           var g = grupos[k];
-          navigator.share({ files: g.files, text: k === 0 ? (texto || '') : '', title: titulo || '' }).then(function () {
+          var dados = g.tipo === 'texto' ? { text: texto || '', title: titulo || '' } : { files: g.files, text: (k === 0 && !textoSeparado) ? (texto || '') : '', title: titulo || '' };   // texto_sep
+          navigator.share(dados).then(function () {
             k++;
             if (k >= grupos.length) { if (bt) bt._seq = null; ok(); return; }
             rotulo(); if (bt) _seqDica(bt, 'Enviado. Agora toque de novo para mandar ' + grupos[k].nome + ' (pode escolher o mesmo contato).');
@@ -451,11 +460,12 @@
             if (pcT) { if (opDocT) opDocT.el.style.display = 'none'; window._oraisPainelPc(ov.firstElementChild, files, texto, fimT); }
             else if (pode) window._oraisDicaPc(ov.firstElementChild, bt, files, texto, fimT);
           } catch (ePcT) {}
-          try { if (pode) window._oraisPrepararSeq(bt, files); } catch (eSqT) {}   // android_passos
+          var textoSepT = d.lotes.length > 1;   // texto_sep: varios produtos -> descricao por ultimo, como mensagem
+          try { if (pode) window._oraisPrepararSeq(bt, files, textoSepT); } catch (eSqT) {}   // android_passos
           bt.onclick = function () {
             if (pode) {
               var fsT = (opDocT && opDocT.marcado()) ? window._oraisComoArquivo(files) : files;   // wa_video_ok
-              window._oraisShareSeq(bt, fsT, texto, d.titulo || '').then(function () { enviados = d.lotes.length; fim(); })   // android_passos
+              window._oraisShareSeq(bt, fsT, texto, d.titulo || '', textoSepT).then(function () { enviados = d.lotes.length; fim(); })   // android_passos texto_sep
                 .catch(function (err) {   // lote_fallback: se o compartilhar falhar (ex.: computador), baixa os arquivos e abre o WhatsApp com o texto
                   if (err && err.name === 'AbortError') { if (window._oraisPc()) window._oraisPainelPc(ov.firstElementChild, files, texto, fimT, 'Cancelado. Se o WhatsApp não apareceu na janela do Windows, faça assim:'); return; }   // pc_wa
                   window._oraisShareFalhou(ov.firstElementChild, err, function () {   // share_claro
