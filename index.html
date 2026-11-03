@@ -71,8 +71,16 @@
     };
     window._oraisEhVideo = function (f) { return !!f && (/^video\//.test(f.type) || /\.(mp4|mov|m4v|webm)$/i.test(f.name || '')); };
     // videos como "arquivo" (documento): mesmo conteudo, sem o tipo video — pro WhatsApp que recusa o video (iPhone)
+    // android_ok: iPhone/iPad? (so la o truque "como arquivo" funciona; o Chrome do Android recusa octet-stream)
+    window._oraisEhIos = function () {
+      var ua = navigator.userAgent || '';
+      return /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+    };
     window._oraisComoArquivo = function (files) {
-      return files.map(function (f) { return window._oraisEhVideo(f) ? new File([f], f.name, { type: 'application/octet-stream', lastModified: f.lastModified || Date.now() }) : f; });
+      if (!window._oraisEhIos()) return files;   // android_ok
+      var conv = files.map(function (f) { return window._oraisEhVideo(f) ? new File([f], f.name, { type: 'application/octet-stream', lastModified: f.lastModified || Date.now() }) : f; });
+      try { if (navigator.canShare && !navigator.canShare({ files: conv })) return files; } catch (e) { return files; }   // android_ok: aparelho recusou o tipo -> manda como video mesmo
+      return conv;
     };
     var LS_DOC = 'orais_wa_video_doc';
     window._oraisVideoDocPref = function (v) { try { if (v === undefined) return localStorage.getItem(LS_DOC) === '1'; localStorage.setItem(LS_DOC, v ? '1' : '0'); } catch (e) {} return !!v; };
@@ -91,7 +99,7 @@
       var feito = false;
       function fim(ok, msg) { if (feito) return; feito = true; if (!ok) leg.innerHTML = '<span style="color:#b45309;font-weight:700;">⚠ ' + msg + '</span>'; try { cb && cb(ok); } catch (e) {} }
       v.addEventListener('loadedmetadata', function () { if (isFinite(v.duration) && v.duration > 0) fim(true); });
-      v.addEventListener('error', function () { fim(false, 'Este aparelho não conseguiu abrir o vídeo. No WhatsApp ele pode chegar preto: marquei pra mandar como arquivo.'); });
+      v.addEventListener('error', function () { fim(false, window._oraisEhIos() ? 'Este aparelho não conseguiu abrir o vídeo. No WhatsApp ele pode chegar preto: marquei pra mandar como arquivo.' : 'A prévia não abriu neste aparelho, mas o envio segue normal.'); });   // android_ok
       return { el: wrap, legenda: leg, video: v, solta: function () { try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {} try { URL.revokeObjectURL(url); } catch (e2) {} } };
     };
     // share_claro: onde este casco esta rodando (dentro de outro site?) e um painel que explica quando o anexo nao funciona
@@ -219,6 +227,7 @@
     // bloco "mandar videos como arquivo" (checkbox) — devolve {el, marcado()}
     window._oraisOpcaoDoc = function (id) {
       var lab = document.createElement('label');
+      if (!window._oraisEhIos()) { lab.style.display = 'none'; return { el: lab, marcado: function () { return false; }, marcar: function () {} }; }   // android_ok: opcao so no iPhone
       lab.style.cssText = 'display:flex;align-items:center;gap:8px;justify-content:center;font-size:13px;color:#2F5556;margin:8px 0 2px;cursor:pointer;';
       var ck = document.createElement('input'); ck.type = 'checkbox'; ck.id = id; ck.style.cssText = 'width:18px;height:18px;'; ck.checked = window._oraisVideoDocPref();
       ck.addEventListener('change', function () { window._oraisVideoDocPref(ck.checked); });
@@ -371,7 +380,10 @@
           var pode = !!(files.length && navigator.share && navigator.canShare && navigator.canShare({ files: files }));
           var texto = d.lotes.map(function (l) { return l.texto || ''; }).join('\n\n');
           var pcT = !pode && window._oraisPc();   // pc_wa
-          st.textContent = pode ? files.length + ' arquivo(s) prontos.' : (pcT ? files.length + ' arquivo(s) prontos.' : 'Seu aparelho não compartilha fotos por aqui: elas serão baixadas e o WhatsApp abre com o texto.');
+          var demais = false;   // android_ok: o celular compartilha no maximo 10 arquivos por vez
+          try { demais = !pode && !pcT && files.length > 10 && !!(navigator.share && navigator.canShare && navigator.canShare({ files: files.slice(0, 10) })); } catch (eD) {}
+          st.textContent = pode ? files.length + ' arquivo(s) prontos.' : (pcT ? files.length + ' arquivo(s) prontos.' : (demais ? 'São ' + files.length + ' arquivos e o celular compartilha no máximo 10 por vez. Use "um produto por vez" ou volte e marque menos fotos.' : 'Seu aparelho não compartilha fotos por aqui: elas serão baixadas e o WhatsApp abre com o texto.'));
+          if (demais) { bt.style.display = 'none'; var bU2 = document.getElementById('orais-wa-umum'); if (bU2) { bU2.style.display = ''; bU2.style.cssText = 'width:100%;min-height:46px;margin-top:8px;border:0;border-radius:999px;background:#25D366;color:#fff;font-size:15px;font-weight:800;cursor:pointer;'; bU2.textContent = '📲 Um produto por vez'; } }
           bt.disabled = false; bt.style.opacity = '1';
           var opDocT = null;   // wa_video_ok
           try { if (files.some(window._oraisEhVideo)) { opDocT = window._oraisOpcaoDoc('orais-wa-doc-t'); var dicaT = bt.nextElementSibling; bt.parentNode.insertBefore(opDocT.el, dicaT ? dicaT.nextSibling : null); } } catch (eO) {}
