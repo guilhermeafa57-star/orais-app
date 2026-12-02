@@ -15,18 +15,32 @@
 <style>
   html, body { margin: 0; padding: 0; height: 100%; background: #FFFFFF; overflow: hidden; }
   iframe { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; border: 0; display: block;
-           padding-top: env(safe-area-inset-top); box-sizing: border-box; background: #FFFFFF; }
-  #carregando { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
-                font: 600 18px system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color: #4F8E90; }
+           padding-top: env(safe-area-inset-top); box-sizing: border-box; background: transparent; }   /* era #FFFFFF: o quadro branco tapava o aviso de abertura */
+  /* aviso de abertura: fica ATRAS do quadro do app (nunca tapa o app) e aparece enquanto o Google ainda nao entregou a pagina */
+  #carregando { position: fixed; inset: 0; display: flex; flex-direction: column; gap: 14px; align-items: center; justify-content: center;
+                font: 600 19px system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color: #4F8E90; text-align: center;
+                padding: 24px; box-sizing: border-box; }
+  #carregando img { width: 84px; height: 84px; border-radius: 20px; }
+  #carregando .pt { animation: orais-pisca 1.2s infinite both; }
+  #carregando .pt + .pt { animation-delay: .2s; }
+  #carregando .pt + .pt + .pt { animation-delay: .4s; }
+  #carregando-sub { font-weight: 400; font-size: 14px; color: #6b8a8a; min-height: 20px; }
+  @keyframes orais-pisca { 0%, 80%, 100% { opacity: .2; } 40% { opacity: 1; } }
 </style>
 </head>
 <body>
-<div id="carregando">Carregando Orais…</div>
+<div id="carregando"><img src="icon-192.png" alt=""><div>Abrindo<span class="pt">.</span><span class="pt">.</span><span class="pt">.</span></div><div id="carregando-sub"></div></div>
 <iframe id="app" src="https://script.google.com/macros/s/AKfycbxFdepvBbEWem8CKOAoQZ6-lykkHVmChfGy_2LXwu43fpL5UC9c1XXp1-IK7N2yfa9m/exec" allow="clipboard-write; camera; microphone" title="Orais"></iframe>
 <script>
-  document.getElementById('app').addEventListener('load', function () {
-    var c = document.getElementById('carregando'); if (c) c.remove();
-  });
+  // aviso de abertura: some quando o quadro do app termina de carregar, quando o app da sinal de vida, ou depois de 30 s (nunca fica preso)
+  (function () {
+    var tirou = false;
+    function tirar() { if (tirou) return; tirou = true; var c = document.getElementById('carregando'); if (c) c.remove(); }
+    document.getElementById('app').addEventListener('load', tirar);
+    window.addEventListener('message', function (ev) { var d = ev && ev.data; if (d && (d.tipo === 'orais-pronto' || d.tipo === 'orais-casco-quem')) tirar(); });
+    setTimeout(function () { var s = document.getElementById('carregando-sub'); if (s) s.textContent = 'O Google está demorando um pouco. Aguarde…'; }, 8000);
+    setTimeout(tirar, 30000);
+  })();
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
   }
