@@ -1,6 +1,6 @@
 // Cache so do casco. Tudo do script.google.com passa direto pela rede.
-var CACHE = 'orais-casco-v8';
-var ARQS = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
+var CACHE = 'orais-casco-v9';
+var ARQS = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', 'favicon.png', 'logo-orais.png'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(ARQS); }));
   self.skipWaiting();
