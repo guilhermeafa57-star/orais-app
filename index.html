@@ -10,7 +10,7 @@
 <meta name="apple-mobile-web-app-title" content="Orais">
 <title>Orais</title>
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="icon" type="image/png" sizes="96x96" href="favicon.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <style>
   html, body { margin: 0; padding: 0; height: 100%; background: #FFFFFF; overflow: hidden; }
@@ -20,7 +20,7 @@
   #carregando { position: fixed; inset: 0; display: flex; flex-direction: column; gap: 14px; align-items: center; justify-content: center;
                 font: 600 19px system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color: #4F8E90; text-align: center;
                 padding: 24px; box-sizing: border-box; }
-  #carregando img { width: 84px; height: 84px; border-radius: 20px; }
+  #carregando img { width: 150px; height: auto; max-width: 46vw; }   /* logo da Orais (antes: quadrado com a letra O) */
   #carregando .pt { animation: orais-pisca 1.2s infinite both; }
   #carregando .pt + .pt { animation-delay: .2s; }
   #carregando .pt + .pt + .pt { animation-delay: .4s; }
@@ -29,7 +29,7 @@
 </style>
 </head>
 <body>
-<div id="carregando"><img src="icon-192.png" alt=""><div>Abrindo<span class="pt">.</span><span class="pt">.</span><span class="pt">.</span></div><div id="carregando-sub"></div></div>
+<div id="carregando"><img src="logo-orais.png" alt="Orais" width="360" height="226"><div>Abrindo<span class="pt">.</span><span class="pt">.</span><span class="pt">.</span></div><div id="carregando-sub"></div></div>
 <iframe id="app" src="https://script.google.com/macros/s/AKfycbxFdepvBbEWem8CKOAoQZ6-lykkHVmChfGy_2LXwu43fpL5UC9c1XXp1-IK7N2yfa9m/exec" allow="clipboard-write; camera; microphone" title="Orais"></iframe>
 <script>
   // aviso de abertura: some quando o quadro do app termina de carregar, quando o app da sinal de vida, ou depois de 30 s (nunca fica preso)
